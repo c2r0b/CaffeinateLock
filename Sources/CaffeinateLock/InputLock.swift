@@ -1,5 +1,7 @@
 import AppKit
+import Carbon.HIToolbox
 import CoreGraphics
+import LocalAuthentication
 
 final class InputLock {
     var onUnlock: (() -> Void)?
@@ -8,6 +10,8 @@ final class InputLock {
     private var runLoopSource: CFRunLoopSource?
     private let overlay = LockOverlay()
     private var unlockCombo = KeyCombo.defaultUnlock
+    private var touchIDEnabled = false
+    private var authContext: LAContext?
 
     var isLocked: Bool { tap != nil }
 
@@ -15,6 +19,18 @@ final class InputLock {
     func lock() -> Bool {
         guard tap == nil else { return true }
         unlockCombo = Settings.unlockCombo
+        let touchIDState: LockOverlay.TouchIDState
+        switch Settings.touchIDUnlockEnabled ? TouchID.availability : .noHardware {
+        case .ready:
+            touchIDEnabled = true
+            touchIDState = .idle(message: nil)
+        case .unavailable(let reason):
+            touchIDEnabled = false
+            touchIDState = .unavailable(reason: reason)
+        case .noHardware:
+            touchIDEnabled = false
+            touchIDState = .hidden
+        }
 
         let types: [CGEventType] = [
             .keyDown, .keyUp, .flagsChanged,
@@ -44,12 +60,14 @@ final class InputLock {
 
         self.tap = tap
         self.runLoopSource = source
-        overlay.show()
+        overlay.show(touchID: touchIDState)
         return true
     }
 
     func unlock() {
         guard let tap else { return }
+        authContext?.invalidate()
+        authContext = nil
         CGEvent.tapEnable(tap: tap, enable: false)
         if let runLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
@@ -73,8 +91,52 @@ final class InputLock {
             if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
             DispatchQueue.main.async { [weak self] in self?.unlock() }
             return nil
+        case .keyDown where touchIDEnabled && event.getIntegerValueField(.keyboardEventAutorepeat) == 0:
+            switch Int(event.getIntegerValueField(.keyboardEventKeycode)) {
+            case kVK_Return, kVK_ANSI_KeypadEnter, kVK_Space:
+                DispatchQueue.main.async { [weak self] in self?.beginTouchIDUnlock() }
+            case kVK_Escape:
+                authContext?.invalidate()
+            default:
+                break
+            }
+            return nil
+        case .leftMouseDown where touchIDEnabled && overlay.touchIDButtonContains(event.location):
+            DispatchQueue.main.async { [weak self] in self?.beginTouchIDUnlock() }
+            return nil
         default:
             return nil
+        }
+    }
+
+    private func beginTouchIDUnlock() {
+        guard isLocked, touchIDEnabled, authContext == nil else { return }
+        if case .unavailable(let reason) = TouchID.availability {
+            overlay.update(touchID: .idle(message: reason))
+            return
+        }
+
+        let context = LAContext()
+        // Biometrics only, with no "Use Password" fallback: typing a password is impossible while the tap swallows every key.
+        context.localizedFallbackTitle = ""
+        authContext = context
+        overlay.update(touchID: .waiting)
+
+        context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: "unlock keyboard and mouse input") { success, error in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.authContext === context else { return }
+                self.authContext = nil
+                if success {
+                    self.unlock()
+                } else {
+                    let cancelled = [LAError.userCancel, .systemCancel, .appCancel].contains { $0.rawValue == (error as NSError?)?.code }
+                    self.overlay.update(touchID: .idle(message: cancelled ? nil : "Touch ID didn't recognise you. Try again or use your unlock key."))
+                }
+            }
+        }
+        // The prompt's own Cancel button can't be clicked while locked, so give up on our own after a while.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+            if self?.authContext === context { context.invalidate() }
         }
     }
 

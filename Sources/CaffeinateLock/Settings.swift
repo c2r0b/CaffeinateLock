@@ -132,6 +132,13 @@ enum KeyLayout {
 enum Settings {
     private static let unlockKeyDefaultsKey = "unlockKey"
     private static let lockShortcutDefaultsKey = "lockShortcut"
+    private static let touchIDUnlockDefaultsKey = "touchIDUnlock"
+
+    /// Only takes effect on Macs with a Touch ID sensor. `defaults write com.local.caffeinatelock touchIDUnlock -bool false`
+    static var touchIDUnlockEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: touchIDUnlockDefaultsKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: touchIDUnlockDefaultsKey) }
+    }
 
     static var unlockCombo: KeyCombo {
         get { combo(forKey: unlockKeyDefaultsKey) ?? .defaultUnlock }

@@ -1,7 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let stayAwake = StayAwake()
     private let inputLock = InputLock()
     private let hotKeys = HotKeys()
@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private let stayAwakeItem = NSMenuItem(title: "Stay Awake", action: #selector(toggleStayAwake), keyEquivalent: "")
     private let lockItem = NSMenuItem(title: "Lock Input", action: #selector(toggleLock), keyEquivalent: "")
+    private let touchIDItem = NSMenuItem(title: "Unlock with Touch ID", action: #selector(toggleTouchIDUnlock), keyEquivalent: "")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -25,6 +26,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let unlockKeyItem = NSMenuItem(title: "Set Unlock Key…", action: #selector(configureUnlockKey), keyEquivalent: "")
         unlockKeyItem.target = self
         menu.addItem(unlockKeyItem)
+        touchIDItem.target = self
+        menu.addItem(touchIDItem)
+        menu.delegate = self
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit CaffeinateLock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
@@ -83,6 +87,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lockItem.keyEquivalent = ok ? combo.key : ""
         lockItem.keyEquivalentModifierMask = NSEvent.ModifierFlags(rawValue: UInt(combo.modifiers.rawValue))
         return ok
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        refreshTouchIDItem()
+    }
+
+    private func refreshTouchIDItem() {
+        let availability = TouchID.availability
+        touchIDItem.isHidden = availability == .noHardware
+        touchIDItem.state = Settings.touchIDUnlockEnabled ? .on : .off
+        if case .unavailable(let reason) = availability {
+            touchIDItem.title = "Unlock with Touch ID (unavailable)"
+            touchIDItem.toolTip = reason
+        } else {
+            touchIDItem.title = "Unlock with Touch ID"
+            touchIDItem.toolTip = nil
+        }
+    }
+
+    @objc private func toggleTouchIDUnlock() {
+        Settings.touchIDUnlockEnabled.toggle()
+        refreshTouchIDItem()
+        if Settings.touchIDUnlockEnabled, case .unavailable(let reason) = TouchID.availability {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "Touch ID isn't available right now"
+            alert.informativeText = "\(reason)\n\nTouch ID unlock stays enabled and will work once this is fixed. Until then, only your unlock key unlocks input."
+            alert.runModal()
+        }
     }
 
     @objc private func configureUnlockKey() {
@@ -148,6 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func refreshUI() {
         stayAwakeItem.state = stayAwake.isEnabled ? .on : .off
         lockItem.state = inputLock.isLocked ? .on : .off
+        refreshTouchIDItem()
 
         let symbol: String
         if inputLock.isLocked {

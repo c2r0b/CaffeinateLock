@@ -3,7 +3,7 @@
 A tiny native macOS menu bar app (Swift/AppKit, no dependencies) with two independent toggles:
 
 - **Stay Awake**: keeps the Mac (display and system) from idle-sleeping, like `caffeinate -di`. It uses an in-process IOKit power assertion (`PreventUserIdleDisplaySleep`), which is released when you toggle it off or quit the app.
-- **Lock Input**: blocks **all** keyboard and mouse input system-wide, except a secret **unlock key or key combination** (default plain **F**, configurable, e.g. ⌘⇧L). While locked, a semi-transparent full-screen overlay on every display just reads **"LOCKED"**. It doesn't say how to unlock.
+- **Lock Input**: blocks **all** keyboard and mouse input system-wide, except a secret **unlock key or key combination** (default plain **F**, configurable, e.g. ⌘⇧L). On Macs with Touch ID you can also unlock with your fingerprint (see [Touch ID unlock](#touch-id-unlock)). While locked, a semi-transparent full-screen overlay on every display reads **"LOCKED"**, plus an **Unlock with Touch ID** button when Touch ID is on. It never shows your unlock key.
 
 The menu bar icon shows the current state:
 
@@ -13,7 +13,7 @@ The menu bar icon shows the current state:
 | `cup.and.saucer.fill` | Stay Awake on |
 | `lock.fill` | input locked |
 
-The menu has: **Stay Awake** (checkmark when on), **Lock Input**, **Set Lock Shortcut…**, **Set Unlock Key…**, and **Quit CaffeinateLock**.
+The menu has: **Stay Awake** (checkmark when on), **Lock Input**, **Set Lock Shortcut…**, **Set Unlock Key…**, **Unlock with Touch ID** (checkmark when on; only shown on Macs with a Touch ID sensor), and **Quit CaffeinateLock**.
 
 ## Requirements
 
@@ -114,11 +114,27 @@ The base key is exactly one visible character: the one the key types **with no m
 
 Remember the combination you pick: the lock screen won't remind you. Avoid system-wide shortcuts handled before apps see input (e.g. ⌃⌥⌘ combos used by accessibility features), and test your choice once with an SSH session at hand.
 
+## Touch ID unlock
+
+Touch ID is an **extra** way to unlock; your unlock key always keeps working too.
+
+- **Default:** on, if the Mac has a Touch ID sensor (built-in or a Magic Keyboard with Touch ID). On Macs without one, the menu item is hidden and only the unlock key is used.
+- **Turn it on/off:** menu bar → **Unlock with Touch ID**, or `defaults write com.local.caffeinatelock touchIDUnlock -bool false` (`true` / `defaults delete …` to re-enable). Takes effect the next time you lock.
+- **How to use it while locked:** Touch ID can't listen passively, so you start it explicitly: **click the "Unlock with Touch ID" button** on the overlay, or press **Return** (or Space / keypad Enter). Then touch the sensor. On success input unlocks exactly like the unlock key. Press **Esc** to cancel the prompt; it also gives up by itself after 30 seconds. A failed match leaves the lock on and you can try again.
+- **Fingerprint only, no password fallback:** the prompt uses biometrics only (`LAContext` `.deviceOwnerAuthenticationWithBiometrics`), because typing a password is impossible while every key is blocked.
+- **When Touch ID can't be used** (no fingerprints enrolled, locked out after too many failed attempts, lid closed / Touch ID keyboard disconnected): the overlay shows the reason and says to use the unlock key; the menu item reads **"Unlock with Touch ID (unavailable)"** (hover for the reason), and turning it on shows an explanation. Nothing else changes: the unlock key still works.
+
+Notes:
+
+- Return, Space, Enter and Esc are swallowed like every other key; they only start or cancel the Touch ID prompt. Clicks are swallowed too: the app checks whether a click landed on the button itself, so no click ever reaches another app. If your pointer doesn't move on screen while locked, just use Return.
+- While the Touch ID prompt is open, the overlay drops to a lower window level so the system prompt is visible above it. Input stays fully blocked by the event tap.
+- Touch ID needs no extra permissions beyond the two below.
+
 ## How lock / unlock works
 
 - **Lock:** use the menu item **Lock Input** or press your lock shortcut (default ⌃⌥⌘L). The app installs a session-level event tap covering key down/up, modifier changes, all mouse buttons, mouse movement/drags, scroll and media keys. It then shows the overlay.
 - **While locked:** every event is swallowed. That includes the CaffeinateLock menu itself: by design this is a full input lock, so you can't click the menu bar icon to unlock, and the lock shortcut doesn't unlock either.
-- **Unlock:** press your unlock key or combination (default plain **F**). Modifiers must match exactly, and the base key is matched by the character it types on the active layout (see [Unlock key](#unlock-key)). That keypress is swallowed too, then the tap is removed and the overlay disappears.
+- **Unlock:** press your unlock key or combination (default plain **F**), or use [Touch ID](#touch-id-unlock) (button or Return, then touch the sensor). Modifiers must match exactly, and the base key is matched by the character it types on the active layout (see [Unlock key](#unlock-key)). That keypress is swallowed too, then the tap is removed and the overlay disappears.
 - If macOS disables the tap (it does this when a callback is slow, or during secure input), the app re-enables it right away so the lock can't silently leak.
 
 ## Safety: how you can never get stuck
@@ -129,7 +145,7 @@ The lock can't outlive the app:
 - On a normal quit, `applicationWillTerminate` explicitly tears down the tap and releases the power assertion. `SIGTERM`/`SIGINT` (e.g. `killall CaffeinateLock`, Ctrl+C in a terminal) go through the same path and exit with status 0.
 - The app never persists the lock state. Relaunching it always starts unlocked.
 
-**If the unlock key does not work** (e.g. you forgot the combination you set, your layout can't type it, a system shortcut grabs it first, or a hardware issue), end the process:
+**If the unlock key does not work** (and Touch ID isn't available) (e.g. you forgot the combination you set, your layout can't type it, a system shortcut grabs it first, or a hardware issue), end the process:
 
 - From another machine over SSH: `ssh you@your-mac 'killall CaffeinateLock'`
 - Force-quitting from Activity Monitor won't work while locked (input is blocked), but the SSH route always does.
@@ -144,7 +160,8 @@ If you depend on the SSH escape hatch, enable **System Settings → General → 
 1. Grant both permissions to `build/CaffeinateLock.app` and relaunch it.
 2. Toggle Stay Awake and check with `pmset -g assertions | grep CaffeinateLock`.
 3. Lock, confirm keys/clicks/scrolling do nothing and the "LOCKED" overlay shows on all screens, then press your unlock key or combination (default F). Also try a custom combo like ⌘⇧L via **Set Unlock Key…**, and a custom lock shortcut via **Set Lock Shortcut…**.
-4. Ideally, have an SSH session ready the first time so you can `killall CaffeinateLock` if anything goes wrong.
+4. On a Touch ID Mac: lock, press Return (and separately click the **Unlock with Touch ID** button), touch the sensor and confirm it unlocks. Also try Esc to cancel, a wrong finger, and turning **Unlock with Touch ID** off in the menu (the button should disappear).
+5. Ideally, have an SSH session ready the first time so you can `killall CaffeinateLock` if anything goes wrong.
 
 ## Project layout
 
@@ -157,8 +174,9 @@ Sources/CaffeinateLock/
   AppDelegate.swift                      status item, menu, icon state, lock-shortcut / unlock-key dialogs, permission alert
   KeyRecorderView.swift                  key-combination capture field used by both Set … dialogs
   StayAwake.swift                        IOKit power assertion
-  InputLock.swift                        CGEventTap lock, unlock-combo check
-  Settings.swift                         KeyCombo (parse/format/match), layout-aware key lookup, UserDefaults (unlockKey default "f", lockShortcut default "ctrl+opt+cmd+l")
-  LockOverlay.swift                      full-screen "LOCKED" panels
+  InputLock.swift                        CGEventTap lock, unlock-combo check, Touch ID trigger (Return/Space/click, Esc cancels)
+  TouchID.swift                          Touch ID hardware/enrolment detection and user-facing reasons
+  Settings.swift                         KeyCombo (parse/format/match), layout-aware key lookup, UserDefaults (unlockKey default "f", lockShortcut default "ctrl+opt+cmd+l", touchIDUnlock default true)
+  LockOverlay.swift                      full-screen "LOCKED" panels with Touch ID button and status line
   HotKeys.swift                          Carbon global shortcuts (stay-awake default at top, lock shortcut from Settings)
 ```
