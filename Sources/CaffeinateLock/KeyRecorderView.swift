@@ -1,16 +1,16 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// Click-to-focus field that records the next key press (with modifiers) as an `UnlockCombo`.
+/// Click-to-focus field that records the next key press (with modifiers) as a `KeyCombo`.
 final class KeyRecorderView: NSView {
-    private(set) var combo: UnlockCombo {
+    private(set) var combo: KeyCombo {
         didSet { refresh() }
     }
 
     private let label = NSTextField(labelWithString: "")
     private let hint = NSTextField(labelWithString: "")
 
-    init(combo: UnlockCombo) {
+    init(combo: KeyCombo) {
         self.combo = combo
         super.init(frame: NSRect(x: 0, y: 0, width: 260, height: 56))
         wantsLayer = true
@@ -65,11 +65,11 @@ final class KeyRecorderView: NSView {
 
     /// Returns false for keys that should keep their dialog meaning (plain Return, Escape, Tab).
     private func record(_ event: NSEvent) -> Bool {
-        let flags = CGEventFlags(rawValue: UInt64(event.modifierFlags.rawValue)).intersection(UnlockCombo.relevantFlags)
+        let flags = CGEventFlags(rawValue: UInt64(event.modifierFlags.rawValue)).intersection(KeyCombo.relevantFlags)
         if flags.isEmpty, [kVK_Return, kVK_Escape, kVK_Tab, kVK_ANSI_KeypadEnter].contains(Int(event.keyCode)) {
             return false
         }
-        if let key = KeyLayout.baseCharacter(for: event.keyCode), let combo = UnlockCombo(modifiers: flags, key: key) {
+        if let key = KeyLayout.baseCharacter(for: event.keyCode), let combo = KeyCombo(modifiers: flags, key: key) {
             self.combo = combo
         } else {
             NSSound.beep()

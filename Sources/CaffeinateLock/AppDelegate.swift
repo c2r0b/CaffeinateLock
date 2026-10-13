@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let stayAwake = StayAwake()
@@ -18,6 +19,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(stayAwakeItem)
         menu.addItem(lockItem)
         menu.addItem(.separator())
+        let lockShortcutItem = NSMenuItem(title: "Set Lock Shortcut…", action: #selector(configureLockShortcut), keyEquivalent: "")
+        lockShortcutItem.target = self
+        menu.addItem(lockShortcutItem)
         let unlockKeyItem = NSMenuItem(title: "Set Unlock Key…", action: #selector(configureUnlockKey), keyEquivalent: "")
         unlockKeyItem.target = self
         menu.addItem(unlockKeyItem)
@@ -27,11 +31,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         inputLock.onUnlock = { [weak self] in self?.refreshUI() }
 
-        hotKeys.register(keyCode: toggleStayAwakeKeyCode, modifiers: toggleStayAwakeModifiers) { [weak self] in
+        hotKeys.register(.toggleStayAwake, keyCode: toggleStayAwakeKeyCode, modifiers: toggleStayAwakeModifiers) { [weak self] in
             self?.toggleStayAwake()
         }
-        hotKeys.register(keyCode: toggleLockKeyCode, modifiers: toggleLockModifiers) { [weak self] in
-            self?.toggleLock()
+        stayAwakeItem.keyEquivalent = "a"
+        stayAwakeItem.keyEquivalentModifierMask = [.control, .option, .command]
+        registerLockHotKey(Settings.lockCombo)
+
+        // The lock hot key is registered by key code, which depends on the active keyboard layout.
+        DistributedNotificationCenter.default().addObserver(
+            forName: NSNotification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.registerLockHotKey(Settings.lockCombo)
         }
 
         refreshUI()
@@ -56,16 +69,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refreshUI()
     }
 
+    private func engageLock() {
+        guard !inputLock.isLocked else { return }
+        if !inputLock.lock() {
+            showPermissionAlert()
+        }
+        refreshUI()
+    }
+
+    @discardableResult
+    private func registerLockHotKey(_ combo: KeyCombo) -> Bool {
+        let ok = hotKeys.register(.lock, combo: combo) { [weak self] in self?.engageLock() }
+        lockItem.keyEquivalent = ok ? combo.key : ""
+        lockItem.keyEquivalentModifierMask = NSEvent.ModifierFlags(rawValue: UInt(combo.modifiers.rawValue))
+        return ok
+    }
+
     @objc private func configureUnlockKey() {
+        let message = """
+            Click the box and press the key or key combination that unlocks input while locked, \
+            e.g. F, ⌘F or ⌘⇧L. Modifiers (⌃ ⌥ ⇧ ⌘) must match exactly. Default: \(KeyCombo.defaultUnlock.displayString).
+            """
+        if let combo = runKeyComboDialog(title: "Unlock Key", message: message, current: Settings.unlockCombo, defaultCombo: .defaultUnlock) {
+            Settings.unlockCombo = combo
+        }
+    }
+
+    @objc private func configureLockShortcut() {
+        let message = """
+            Click the box and press the global shortcut that turns the lock on from anywhere, \
+            e.g. ⌃⌥⌘L or ⌘⇧K. It must include ⌃, ⌥ or ⌘. Default: \(KeyCombo.defaultLock.displayString).
+            """
+        guard let combo = runKeyComboDialog(title: "Lock Shortcut", message: message, current: Settings.lockCombo, defaultCombo: .defaultLock) else {
+            return
+        }
+        guard combo.isUsableAsHotKey else {
+            showError("Invalid lock shortcut", "\(combo.displayString) has no ⌃, ⌥ or ⌘ modifier, so it would block normal typing. The lock shortcut was not changed.")
+            return
+        }
+        if registerLockHotKey(combo) {
+            Settings.lockCombo = combo
+        } else {
+            registerLockHotKey(Settings.lockCombo)
+            showError("Shortcut unavailable", "\(combo.displayString) couldn't be registered (it may already be in use). The lock shortcut was not changed.")
+        }
+    }
+
+    /// Returns the chosen combo (the default if "Reset to Default" was clicked), or nil on Cancel.
+    private func runKeyComboDialog(title: String, message: String, current: KeyCombo, defaultCombo: KeyCombo) -> KeyCombo? {
         NSApp.activate(ignoringOtherApps: true)
-        let recorder = KeyRecorderView(combo: Settings.unlockCombo)
+        let recorder = KeyRecorderView(combo: current)
 
         let alert = NSAlert()
-        alert.messageText = "Unlock Key"
-        alert.informativeText = """
-            Click the box and press the key or key combination that unlocks input while locked, \
-            e.g. F, ⌘F or ⌘⇧L. Modifiers (⌃ ⌥ ⇧ ⌘) must match exactly. Default: \(UnlockCombo.default.displayString).
-            """
+        alert.messageText = title
+        alert.informativeText = message
         alert.accessoryView = recorder
         alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Cancel")
@@ -74,13 +131,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.async { alert.window.makeFirstResponder(recorder) }
 
         switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            Settings.unlockCombo = recorder.combo
-        case .alertThirdButtonReturn:
-            Settings.unlockCombo = .default
-        default:
-            break
+        case .alertFirstButtonReturn: return recorder.combo
+        case .alertThirdButtonReturn: return defaultCombo
+        default: return nil
         }
+    }
+
+    private func showError(_ title: String, _ message: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = message
+        alert.runModal()
     }
 
     private func refreshUI() {

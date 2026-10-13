@@ -4,9 +4,10 @@ import Foundation
 
 /// A base key (one visible character, as produced by the key with no modifiers on the current layout)
 /// plus an exact set of modifiers. Stored as e.g. `f`, `cmd+f`, `ctrl+opt+shift+cmd+l`.
-struct UnlockCombo: Equatable {
+struct KeyCombo: Equatable {
     static let relevantFlags: CGEventFlags = [.maskControl, .maskAlternate, .maskShift, .maskCommand]
-    static let `default` = UnlockCombo(validatedModifiers: [], key: "f")
+    static let defaultUnlock = KeyCombo(validatedModifiers: [], key: "f")
+    static let defaultLock = KeyCombo(validatedModifiers: [.maskControl, .maskAlternate, .maskCommand], key: "l")
 
     private static let modifierNames: [(flag: CGEventFlags, storage: String, symbol: String, aliases: [String])] = [
         (.maskControl, "ctrl", "⌃", ["ctrl", "control", "⌃"]),
@@ -61,6 +62,20 @@ struct UnlockCombo: Equatable {
         Self.modifierNames.filter { modifiers.contains($0.flag) }.map(\.symbol).joined() + key.uppercased()
     }
 
+    /// Global hot keys need ⌃, ⌥ or ⌘; Shift alone (or nothing) would hijack ordinary typing system-wide.
+    var isUsableAsHotKey: Bool {
+        !modifiers.intersection([.maskControl, .maskAlternate, .maskCommand]).isEmpty
+    }
+
+    var carbonModifiers: UInt32 {
+        var result = 0
+        if modifiers.contains(.maskControl) { result |= controlKey }
+        if modifiers.contains(.maskAlternate) { result |= optionKey }
+        if modifiers.contains(.maskShift) { result |= shiftKey }
+        if modifiers.contains(.maskCommand) { result |= cmdKey }
+        return UInt32(result)
+    }
+
     func matches(flags: CGEventFlags, keyCode: CGKeyCode) -> Bool {
         flags.intersection(Self.relevantFlags) == modifiers && KeyLayout.baseCharacter(for: keyCode) == key
     }
@@ -101,22 +116,34 @@ enum KeyLayout {
                 &chars
             )
             guard status == noErr, length > 0 else { continue }
-            return UnlockCombo.normalizedKey(String(utf16CodeUnits: chars, count: length))
+            return KeyCombo.normalizedKey(String(utf16CodeUnits: chars, count: length))
         }
         return nil
     }
+
+    /// The physical key that produces `character` on the active layout (Carbon hot keys are registered by key code).
+    static func keyCode(for character: String) -> CGKeyCode? {
+        (0..<128).lazy.map { CGKeyCode($0) }.first { baseCharacter(for: $0) == character }
+    }
 }
 
+/// Both values are also settable from Terminal, e.g.
+/// `defaults write com.local.caffeinatelock unlockKey -string "cmd+shift+l"` or `... lockShortcut -string "ctrl+opt+cmd+k"`.
 enum Settings {
     private static let unlockKeyDefaultsKey = "unlockKey"
+    private static let lockShortcutDefaultsKey = "lockShortcut"
 
-    /// Also settable via `defaults write com.local.caffeinatelock unlockKey -string "cmd+shift+l"`.
-    static var unlockCombo: UnlockCombo {
-        get {
-            UserDefaults.standard.string(forKey: unlockKeyDefaultsKey).flatMap(UnlockCombo.init(string:)) ?? .default
-        }
-        set {
-            UserDefaults.standard.set(newValue.storageString, forKey: unlockKeyDefaultsKey)
-        }
+    static var unlockCombo: KeyCombo {
+        get { combo(forKey: unlockKeyDefaultsKey) ?? .defaultUnlock }
+        set { UserDefaults.standard.set(newValue.storageString, forKey: unlockKeyDefaultsKey) }
+    }
+
+    static var lockCombo: KeyCombo {
+        get { combo(forKey: lockShortcutDefaultsKey).flatMap { $0.isUsableAsHotKey ? $0 : nil } ?? .defaultLock }
+        set { UserDefaults.standard.set(newValue.storageString, forKey: lockShortcutDefaultsKey) }
+    }
+
+    private static func combo(forKey key: String) -> KeyCombo? {
+        UserDefaults.standard.string(forKey: key).flatMap(KeyCombo.init(string:))
     }
 }

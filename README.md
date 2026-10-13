@@ -13,7 +13,7 @@ The menu bar icon shows the current state:
 | `cup.and.saucer.fill` | Stay Awake on |
 | `lock.fill` | input locked |
 
-The menu has: **Stay Awake** (checkmark when on), **Lock Input**, **Set Unlock Key…**, and **Quit CaffeinateLock**.
+The menu has: **Stay Awake** (checkmark when on), **Lock Input**, **Set Lock Shortcut…**, **Set Unlock Key…**, and **Quit CaffeinateLock**.
 
 ## Requirements
 
@@ -58,12 +58,30 @@ After granting, quit and relaunch CaffeinateLock. If the permissions are missing
 
 ## Keyboard shortcuts
 
-| Shortcut | Action |
-|----------|--------|
-| **⌃⌥⌘A** (Control+Option+Command+A) | Toggle Stay Awake |
-| **⌃⌥⌘L** (Control+Option+Command+L) | Toggle Lock Input |
+| Shortcut | Action | How to change |
+|----------|--------|---------------|
+| **⌃⌥⌘A** (Control+Option+Command+A) | Toggle Stay Awake | constants at the top of `Sources/CaffeinateLock/HotKeys.swift` (`toggleStayAwakeKeyCode`, `toggleStayAwakeModifiers`), then rebuild |
+| **⌃⌥⌘L** (default) | **Turn the lock on** | **Menu bar → Set Lock Shortcut…** or `defaults write` (see below) |
 
-These are global (Carbon `RegisterEventHotKey`) and don't need any permissions. To change them, edit the constants at the top of `Sources/CaffeinateLock/HotKeys.swift` (`toggleStayAwakeKeyCode`, `toggleStayAwakeModifiers`, `toggleLockKeyCode`, `toggleLockModifiers`; key codes are `kVK_*` values, modifiers are `controlKey | optionKey | cmdKey | shiftKey`). Then rebuild.
+These are global (Carbon `RegisterEventHotKey`), work from any app, and don't need any permissions. The menu shows them next to **Stay Awake** and **Lock Input**.
+
+### Lock shortcut
+
+The lock shortcut only **engages** the lock; pressing it while already locked does nothing (unlocking is only done with the unlock key). To change it:
+
+- **Menu bar → Set Lock Shortcut…**: click the box, press the new combination, then **Save** (or **Reset to Default** for ⌃⌥⌘L). It takes effect immediately.
+- Or from Terminal (same text format as the [unlock key](#unlock-key)), then relaunch the app:
+  ```sh
+  defaults write com.local.caffeinatelock lockShortcut -string "cmd+shift+k"   # ⌘⇧K
+  defaults delete com.local.caffeinatelock lockShortcut                        # back to ⌃⌥⌘L
+  ```
+
+Rules:
+
+- It must include at least one of **⌃, ⌥ or ⌘** (Shift may be added). A global shortcut without them would swallow ordinary typing in every app, so the dialog rejects it and an invalid stored value falls back to ⌃⌥⌘L.
+- If macOS refuses to register the combination (e.g. already taken), the app tells you and keeps the previous shortcut. Shortcuts already used by other apps or by the system may take precedence; pick something unusual.
+- The base key is matched by the character on your current keyboard layout, and the shortcut is re-registered automatically when you switch input source.
+- It may be the same combination as the unlock key. Then one combo toggles: it locks when unlocked, and while locked the event tap sees it first and unlocks.
 
 ## Unlock key
 
@@ -98,8 +116,8 @@ Remember the combination you pick: the lock screen won't remind you. Avoid syste
 
 ## How lock / unlock works
 
-- **Lock:** use the menu item **Lock Input** or press ⌃⌥⌘L. The app installs a session-level event tap covering key down/up, modifier changes, all mouse buttons, mouse movement/drags, scroll and media keys. It then shows the overlay.
-- **While locked:** every event is swallowed. That includes the CaffeinateLock menu itself: by design this is a full input lock, so you can't click the menu bar icon to unlock. Don't count on the ⌃⌥⌘L shortcut either while locked.
+- **Lock:** use the menu item **Lock Input** or press your lock shortcut (default ⌃⌥⌘L). The app installs a session-level event tap covering key down/up, modifier changes, all mouse buttons, mouse movement/drags, scroll and media keys. It then shows the overlay.
+- **While locked:** every event is swallowed. That includes the CaffeinateLock menu itself: by design this is a full input lock, so you can't click the menu bar icon to unlock, and the lock shortcut doesn't unlock either.
 - **Unlock:** press your unlock key or combination (default plain **F**). Modifiers must match exactly, and the base key is matched by the character it types on the active layout (see [Unlock key](#unlock-key)). That keypress is swallowed too, then the tap is removed and the overlay disappears.
 - If macOS disables the tap (it does this when a callback is slow, or during secure input), the app re-enables it right away so the lock can't silently leak.
 
@@ -125,7 +143,7 @@ If you depend on the SSH escape hatch, enable **System Settings → General → 
 
 1. Grant both permissions to `build/CaffeinateLock.app` and relaunch it.
 2. Toggle Stay Awake and check with `pmset -g assertions | grep CaffeinateLock`.
-3. Lock, confirm keys/clicks/scrolling do nothing and the "LOCKED" overlay shows on all screens, then press your unlock key or combination (default F). Also try a custom combo like ⌘⇧L via **Set Unlock Key…**.
+3. Lock, confirm keys/clicks/scrolling do nothing and the "LOCKED" overlay shows on all screens, then press your unlock key or combination (default F). Also try a custom combo like ⌘⇧L via **Set Unlock Key…**, and a custom lock shortcut via **Set Lock Shortcut…**.
 4. Ideally, have an SSH session ready the first time so you can `killall CaffeinateLock` if anything goes wrong.
 
 ## Project layout
@@ -136,11 +154,11 @@ Resources/Info.plist                     bundle metadata (LSUIElement, bundle id
 scripts/build_app.sh                     release build + .app packaging + signing
 Sources/CaffeinateLock/
   main.swift                             NSApplication bootstrap (accessory, no Dock icon)
-  AppDelegate.swift                      status item, menu, icon state, unlock-key dialog, permission alert
-  KeyRecorderView.swift                  key-combination capture field used by Set Unlock Key…
+  AppDelegate.swift                      status item, menu, icon state, lock-shortcut / unlock-key dialogs, permission alert
+  KeyRecorderView.swift                  key-combination capture field used by both Set … dialogs
   StayAwake.swift                        IOKit power assertion
   InputLock.swift                        CGEventTap lock, unlock-combo check
-  Settings.swift                         UnlockCombo (parse/format/match), layout-aware key lookup, UserDefaults (default "f")
+  Settings.swift                         KeyCombo (parse/format/match), layout-aware key lookup, UserDefaults (unlockKey default "f", lockShortcut default "ctrl+opt+cmd+l")
   LockOverlay.swift                      full-screen "LOCKED" panels
-  HotKeys.swift                          Carbon global shortcuts (defaults at top)
+  HotKeys.swift                          Carbon global shortcuts (stay-awake default at top, lock shortcut from Settings)
 ```

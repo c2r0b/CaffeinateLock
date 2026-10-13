@@ -7,7 +7,7 @@ final class InputLock {
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private let overlay = LockOverlay()
-    private var unlockCombo = UnlockCombo.default
+    private var unlockCombo = KeyCombo.defaultUnlock
 
     var isLocked: Bool { tap != nil }
 
