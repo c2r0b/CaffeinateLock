@@ -58,35 +58,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func configureUnlockKey() {
         NSApp.activate(ignoringOtherApps: true)
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 60, height: 24))
-        field.stringValue = Settings.unlockKey
-        field.alignment = .center
+        let recorder = KeyRecorderView(combo: Settings.unlockCombo)
 
         let alert = NSAlert()
         alert.messageText = "Unlock Key"
         alert.informativeText = """
-            Type the single character that unlocks input while locked (case-insensitive). \
-            Pick one you can type with a single key press on your keyboard layout. Default: \(Settings.defaultUnlockKey.uppercased()).
+            Click the box and press the key or key combination that unlocks input while locked, \
+            e.g. F, ⌘F or ⌘⇧L. Modifiers (⌃ ⌥ ⇧ ⌘) must match exactly. Default: \(UnlockCombo.default.displayString).
             """
-        alert.accessoryView = field
+        alert.accessoryView = recorder
         alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Reset to Default")
-        alert.window.initialFirstResponder = field
+        alert.window.initialFirstResponder = recorder
+        DispatchQueue.main.async { alert.window.makeFirstResponder(recorder) }
 
         switch alert.runModal() {
         case .alertFirstButtonReturn:
-            if let key = Settings.normalizedUnlockKey(field.stringValue) {
-                Settings.unlockKey = key
-            } else {
-                let error = NSAlert()
-                error.alertStyle = .warning
-                error.messageText = "Invalid unlock key"
-                error.informativeText = "Enter exactly one visible character. The unlock key was not changed."
-                error.runModal()
-            }
+            Settings.unlockCombo = recorder.combo
         case .alertThirdButtonReturn:
-            Settings.unlockKey = Settings.defaultUnlockKey
+            Settings.unlockCombo = .default
         default:
             break
         }

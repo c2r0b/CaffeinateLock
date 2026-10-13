@@ -7,14 +7,14 @@ final class InputLock {
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private let overlay = LockOverlay()
-    private var unlockKey = Settings.defaultUnlockKey
+    private var unlockCombo = UnlockCombo.default
 
     var isLocked: Bool { tap != nil }
 
     /// Returns false when the event tap could not be created (missing Accessibility / Input Monitoring permission).
     func lock() -> Bool {
         guard tap == nil else { return true }
-        unlockKey = Settings.unlockKey
+        unlockCombo = Settings.unlockCombo
 
         let types: [CGEventType] = [
             .keyDown, .keyUp, .flagsChanged,
@@ -79,11 +79,8 @@ final class InputLock {
     }
 
     private func isUnlockKey(_ event: CGEvent) -> Bool {
-        var length = 0
-        var chars = [UniChar](repeating: 0, count: 4)
-        event.keyboardGetUnicodeString(maxStringLength: chars.count, actualStringLength: &length, unicodeString: &chars)
-        let typed = String(utf16CodeUnits: chars, count: length)
-        return typed.lowercased() == unlockKey
+        let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+        return unlockCombo.matches(flags: event.flags, keyCode: keyCode)
     }
 }
 
