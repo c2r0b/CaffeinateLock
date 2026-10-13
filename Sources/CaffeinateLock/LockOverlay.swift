@@ -31,7 +31,7 @@ final class LockOverlay {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         panel.setFrame(screen.frame, display: false)
 
-        let label = NSTextField(labelWithString: "LOCKED, press F to unlock")
+        let label = NSTextField(labelWithString: "LOCKED")
         label.font = .systemFont(ofSize: 64, weight: .bold)
         label.textColor = .white
         label.alignment = .center

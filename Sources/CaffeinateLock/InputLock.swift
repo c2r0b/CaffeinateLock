@@ -7,12 +7,14 @@ final class InputLock {
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private let overlay = LockOverlay()
+    private var unlockKey = Settings.defaultUnlockKey
 
     var isLocked: Bool { tap != nil }
 
     /// Returns false when the event tap could not be created (missing Accessibility / Input Monitoring permission).
     func lock() -> Bool {
         guard tap == nil else { return true }
+        unlockKey = Settings.unlockKey
 
         let types: [CGEventType] = [
             .keyDown, .keyUp, .flagsChanged,
@@ -66,7 +68,7 @@ final class InputLock {
             // without re-enabling, input would leak through while the overlay still says LOCKED.
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return Unmanaged.passUnretained(event)
-        case .keyDown where Self.isUnlockKey(event):
+        case .keyDown where isUnlockKey(event):
             // Tearing down the tap from inside its own callback is unsafe; defer it to the next run loop turn.
             if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
             DispatchQueue.main.async { [weak self] in self?.unlock() }
@@ -76,12 +78,12 @@ final class InputLock {
         }
     }
 
-    private static func isUnlockKey(_ event: CGEvent) -> Bool {
+    private func isUnlockKey(_ event: CGEvent) -> Bool {
         var length = 0
         var chars = [UniChar](repeating: 0, count: 4)
         event.keyboardGetUnicodeString(maxStringLength: chars.count, actualStringLength: &length, unicodeString: &chars)
         let typed = String(utf16CodeUnits: chars, count: length)
-        return typed == "f" || typed == "F"
+        return typed.lowercased() == unlockKey
     }
 }
 

@@ -18,6 +18,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(stayAwakeItem)
         menu.addItem(lockItem)
         menu.addItem(.separator())
+        let unlockKeyItem = NSMenuItem(title: "Set Unlock Key…", action: #selector(configureUnlockKey), keyEquivalent: "")
+        unlockKeyItem.target = self
+        menu.addItem(unlockKeyItem)
+        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit CaffeinateLock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
 
@@ -50,6 +54,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showPermissionAlert()
         }
         refreshUI()
+    }
+
+    @objc private func configureUnlockKey() {
+        NSApp.activate(ignoringOtherApps: true)
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 60, height: 24))
+        field.stringValue = Settings.unlockKey
+        field.alignment = .center
+
+        let alert = NSAlert()
+        alert.messageText = "Unlock Key"
+        alert.informativeText = """
+            Type the single character that unlocks input while locked (case-insensitive). \
+            Pick one you can type with a single key press on your keyboard layout. Default: \(Settings.defaultUnlockKey.uppercased()).
+            """
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Reset to Default")
+        alert.window.initialFirstResponder = field
+
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            if let key = Settings.normalizedUnlockKey(field.stringValue) {
+                Settings.unlockKey = key
+            } else {
+                let error = NSAlert()
+                error.alertStyle = .warning
+                error.messageText = "Invalid unlock key"
+                error.informativeText = "Enter exactly one visible character. The unlock key was not changed."
+                error.runModal()
+            }
+        case .alertThirdButtonReturn:
+            Settings.unlockKey = Settings.defaultUnlockKey
+        default:
+            break
+        }
     }
 
     private func refreshUI() {
