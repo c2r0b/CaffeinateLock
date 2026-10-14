@@ -3,7 +3,7 @@
 A tiny native macOS menu bar app (Swift/AppKit, no dependencies) with two independent toggles:
 
 - **Stay Awake**: keeps the Mac (display and system) from idle-sleeping, like `caffeinate -di`. It uses an in-process IOKit power assertion (`PreventUserIdleDisplaySleep`), which is released when you toggle it off or quit the app.
-- **Lock Input**: blocks **all** keyboard and mouse input system-wide, except a secret **unlock key or key combination** (default plain **F**, configurable, e.g. ⌘⇧L). On Macs with Touch ID you can also unlock with your fingerprint (see [Touch ID unlock](#touch-id-unlock)). While locked, a semi-transparent full-screen overlay on every display reads **"LOCKED"**, plus an **Unlock with Touch ID** button when Touch ID is on. It never shows your unlock key.
+- **Lock Input**: blocks **all** keyboard and mouse input system-wide, except a secret **unlock key or key combination** (default plain **F**, configurable, e.g. ⌘⇧L). On Macs with Touch ID you can also unlock with your fingerprint (see [Touch ID unlock](#touch-id-unlock)). While locked, a full-screen overlay on every display blurs and darkens everything behind it (open apps, desktop, windows are not readable) and reads **"LOCKED"**, plus an **Unlock with Touch ID** button when Touch ID is on. It never shows your unlock key.
 
 The menu bar icon shows the current state:
 
@@ -139,6 +139,7 @@ Notes:
 
 - Return, Space, Enter and Esc are swallowed like every other key; they only start or cancel the Touch ID prompt. Clicks are swallowed too: the app checks whether a click landed on the button itself, so no click ever reaches another app. If your pointer doesn't move on screen while locked, just use Return.
 - While the Touch ID prompt is open, the overlay drops to a lower window level so the system prompt is visible above it. Input stays fully blocked by the event tap.
+- The overlay's blur is a standard macOS vibrancy material. If **Reduce transparency** is on (System Settings → Accessibility → Display), macOS draws it as a solid dark backdrop instead, which hides the screen completely.
 - Touch ID needs no extra permissions beyond the two below.
 
 ## How lock / unlock works

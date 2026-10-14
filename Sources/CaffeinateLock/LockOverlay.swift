@@ -74,7 +74,7 @@ final class LockOverlay {
         )
         panel.level = .screenSaver
         panel.isOpaque = false
-        panel.backgroundColor = NSColor.black.withAlphaComponent(0.55)
+        panel.backgroundColor = .clear
         panel.ignoresMouseEvents = true
         panel.hasShadow = false
         panel.isReleasedWhenClosed = false
@@ -108,7 +108,20 @@ final class LockOverlay {
         stack.setCustomSpacing(32, after: label)
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        let content = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
+        let content = NSVisualEffectView(frame: NSRect(origin: .zero, size: screen.frame.size))
+        content.material = .hudWindow
+        content.blendingMode = .behindWindow
+        // The panel never becomes key, so the default .followsWindowActiveState would render it unblurred.
+        content.state = .active
+        content.appearance = NSAppearance(named: .darkAqua)
+        content.autoresizingMask = [.width, .height]
+
+        let tint = NSView(frame: content.bounds)
+        tint.wantsLayer = true
+        tint.layer?.backgroundColor = NSColor.black.withAlphaComponent(0.35).cgColor
+        tint.autoresizingMask = [.width, .height]
+        content.addSubview(tint)
+
         content.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.centerXAnchor.constraint(equalTo: content.centerXAnchor),
