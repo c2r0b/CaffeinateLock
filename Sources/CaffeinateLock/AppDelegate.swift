@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import ServiceManagement
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let stayAwake = StayAwake()
@@ -10,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let stayAwakeItem = NSMenuItem(title: "Stay Awake", action: #selector(toggleStayAwake), keyEquivalent: "")
     private let lockItem = NSMenuItem(title: "Lock Input", action: #selector(toggleLock), keyEquivalent: "")
     private let touchIDItem = NSMenuItem(title: "Unlock with Touch ID", action: #selector(toggleTouchIDUnlock), keyEquivalent: "")
+    private let launchAtLoginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -29,6 +31,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         touchIDItem.target = self
         menu.addItem(touchIDItem)
         menu.delegate = self
+        menu.addItem(.separator())
+        launchAtLoginItem.target = self
+        menu.addItem(launchAtLoginItem)
         menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "Quit CaffeinateLock", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         statusItem.menu = menu
@@ -51,6 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.registerLockHotKey(Settings.lockCombo)
         }
 
+        LaunchAtLogin.restoreIfNeeded()
         refreshUI()
     }
 
@@ -91,6 +97,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         refreshTouchIDItem()
+        refreshLaunchAtLoginItem()
+    }
+
+    private func refreshLaunchAtLoginItem() {
+        guard LaunchAtLogin.isSupported else {
+            launchAtLoginItem.isEnabled = false
+            launchAtLoginItem.state = .off
+            launchAtLoginItem.toolTip = "Only available when running CaffeinateLock.app (build it with scripts/build_app.sh)."
+            return
+        }
+        launchAtLoginItem.isEnabled = true
+        switch LaunchAtLogin.status {
+        case .enabled:
+            launchAtLoginItem.state = .on
+            launchAtLoginItem.toolTip = nil
+        case .requiresApproval:
+            launchAtLoginItem.state = .mixed
+            launchAtLoginItem.toolTip = "Waiting for approval in System Settings → General → Login Items."
+        default:
+            launchAtLoginItem.state = .off
+            launchAtLoginItem.toolTip = nil
+        }
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        let enable = LaunchAtLogin.status != .enabled && LaunchAtLogin.status != .requiresApproval
+        switch LaunchAtLogin.setEnabled(enable) {
+        case .success:
+            if enable, LaunchAtLogin.status == .requiresApproval {
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                alert.messageText = "Approve CaffeinateLock as a login item"
+                alert.informativeText = "macOS needs you to allow CaffeinateLock in System Settings → General → Login Items before it can open at login."
+                alert.addButton(withTitle: "Open Login Items Settings")
+                alert.addButton(withTitle: "Later")
+                if alert.runModal() == .alertFirstButtonReturn {
+                    SMAppService.openSystemSettingsLoginItems()
+                }
+            }
+        case .failure(.notBundled):
+            NSApp.activate(ignoringOtherApps: true)
+            showError("Launch at Login unavailable", "Launch at Login only works from CaffeinateLock.app. Build it with ./scripts/build_app.sh and run the app bundle.")
+        case .failure(.system(let error)):
+            NSApp.activate(ignoringOtherApps: true)
+            showError("Couldn't change Launch at Login", error.localizedDescription)
+        }
+        refreshLaunchAtLoginItem()
     }
 
     private func refreshTouchIDItem() {
@@ -182,6 +235,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         stayAwakeItem.state = stayAwake.isEnabled ? .on : .off
         lockItem.state = inputLock.isLocked ? .on : .off
         refreshTouchIDItem()
+        refreshLaunchAtLoginItem()
 
         let symbol: String
         if inputLock.isLocked {

@@ -13,7 +13,7 @@ The menu bar icon shows the current state:
 | `cup.and.saucer.fill` | Stay Awake on |
 | `lock.fill` | input locked |
 
-The menu has: **Stay Awake** (checkmark when on), **Lock Input**, **Set Lock Shortcut…**, **Set Unlock Key…**, **Unlock with Touch ID** (checkmark when on; only shown on Macs with a Touch ID sensor), and **Quit CaffeinateLock**.
+The menu has: **Stay Awake** (checkmark when on), **Lock Input**, **Set Lock Shortcut…**, **Set Unlock Key…**, **Unlock with Touch ID** (checkmark when on; only shown on Macs with a Touch ID sensor), **Launch at Login** (checkmark when on, off by default), and **Quit CaffeinateLock**.
 
 ## Requirements
 
@@ -44,6 +44,17 @@ Optional environment variables:
 - `CAFFEINATELOCK_OUT_DIR`: output folder (default `build/`).
 
 You can copy `build/CaffeinateLock.app` to `/Applications` if you want it there.
+
+## Launch at Login
+
+CaffeinateLock can open automatically when you log in. It is **off by default**; nothing is registered until you turn it on.
+
+- **Turn it on/off:** menu bar → **Launch at Login**. The checkmark shows the current state as reported by macOS.
+- It uses the modern login item API (`SMAppService.mainApp`, macOS 13+), so the app appears under **System Settings → General → Login Items** and you can also remove it there.
+- If macOS needs your approval first, the item shows a dash (–) and the app offers to open the Login Items settings. Allow CaffeinateLock there.
+- Your choice is saved (`defaults read com.local.caffeinatelock launchAtLogin`). If macOS drops the login item (e.g. after you move the app or rebuild with a new signature), CaffeinateLock re-registers itself the next time you open it while the option is on. Turning it off in the menu unregisters it and stops that.
+- Only works from the app bundle (`./scripts/build_app.sh`). With the plain `swift build` binary the menu item is greyed out. Register the copy you actually use: if you move the app to `/Applications`, open it from there and toggle the option on (off and on again if it was already on).
+- Launching at login always starts with Stay Awake off and input **unlocked**; the lock is never re-applied automatically.
 
 ## Permissions (required for Lock Input)
 
@@ -143,7 +154,7 @@ The lock can't outlive the app:
 
 - The event tap belongs to the CaffeinateLock process. **If the process ends for any reason (quit, crash, `kill`), input is restored immediately**, because macOS removes the tap with the process. The power assertion is released the same way.
 - On a normal quit, `applicationWillTerminate` explicitly tears down the tap and releases the power assertion. `SIGTERM`/`SIGINT` (e.g. `killall CaffeinateLock`, Ctrl+C in a terminal) go through the same path and exit with status 0.
-- The app never persists the lock state. Relaunching it always starts unlocked.
+- The app never persists the lock state. Relaunching it (including via Launch at Login) always starts unlocked.
 
 **If the unlock key does not work** (and Touch ID isn't available) (e.g. you forgot the combination you set, your layout can't type it, a system shortcut grabs it first, or a hardware issue), end the process:
 
@@ -161,7 +172,8 @@ If you depend on the SSH escape hatch, enable **System Settings → General → 
 2. Toggle Stay Awake and check with `pmset -g assertions | grep CaffeinateLock`.
 3. Lock, confirm keys/clicks/scrolling do nothing and the "LOCKED" overlay shows on all screens, then press your unlock key or combination (default F). Also try a custom combo like ⌘⇧L via **Set Unlock Key…**, and a custom lock shortcut via **Set Lock Shortcut…**.
 4. On a Touch ID Mac: lock, press Return (and separately click the **Unlock with Touch ID** button), touch the sensor and confirm it unlocks. Also try Esc to cancel, a wrong finger, and turning **Unlock with Touch ID** off in the menu (the button should disappear).
-5. Ideally, have an SSH session ready the first time so you can `killall CaffeinateLock` if anything goes wrong.
+5. Turn on **Launch at Login**, check it appears in System Settings → General → Login Items, log out and back in, and confirm the app starts unlocked. Turn it off and confirm it disappears from the list.
+6. Ideally, have an SSH session ready the first time so you can `killall CaffeinateLock` if anything goes wrong.
 
 ## Project layout
 
@@ -171,12 +183,13 @@ Resources/Info.plist                     bundle metadata (LSUIElement, bundle id
 scripts/build_app.sh                     release build + .app packaging + signing
 Sources/CaffeinateLock/
   main.swift                             NSApplication bootstrap (accessory, no Dock icon)
-  AppDelegate.swift                      status item, menu, icon state, lock-shortcut / unlock-key dialogs, permission alert
+  AppDelegate.swift                      status item, menu (incl. Launch at Login), icon state, lock-shortcut / unlock-key dialogs, permission alert
   KeyRecorderView.swift                  key-combination capture field used by both Set … dialogs
   StayAwake.swift                        IOKit power assertion
   InputLock.swift                        CGEventTap lock, unlock-combo check, Touch ID trigger (Return/Space/click, Esc cancels)
   TouchID.swift                          Touch ID hardware/enrolment detection and user-facing reasons
   Settings.swift                         KeyCombo (parse/format/match), layout-aware key lookup, UserDefaults (unlockKey default "f", lockShortcut default "ctrl+opt+cmd+l", touchIDUnlock default true)
   LockOverlay.swift                      full-screen "LOCKED" panels with Touch ID button and status line
+  LaunchAtLogin.swift                    SMAppService login item register/unregister + saved choice (launchAtLogin default false)
   HotKeys.swift                          Carbon global shortcuts (stay-awake default at top, lock shortcut from Settings)
 ```
